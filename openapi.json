@@ -3,17 +3,23 @@
   "info": {
     "title": "WebReader",
     "version": "1.0.0",
-    "description": "Turn any web page URL into clean, LLM-ready Markdown plus structured metadata (title, author, published date, main image, description). Pure fetch + parse — no LLM call, so it's fast and cheap."
+    "description": "Turn any web page URL into clean, LLM-ready Markdown plus structured metadata (title, author, published date, main image, description). Pure fetch + parse — no LLM call, so it's fast and cheap. Sold exclusively through api.market."
   },
   "servers": [
-    { "url": "https://reader.inducive.ai" }
+    { "url": "https://prod.api.market/api/v1/inducive/webreader" }
+  ],
+  "security": [
+    { "apiMarketKey": [] }
   ],
   "paths": {
     "/extract": {
       "post": {
         "operationId": "extract",
         "summary": "Extract a URL's content as Markdown + metadata",
-        "description": "POST a URL and get back the page's main article as clean Markdown, plus title, author, published date, main image and description.",
+        "description": "POST a URL and get back the page's main article as clean Markdown, plus title, author, published date, main image and description. Called through the api.market gateway; pass your api.market key in the `x-api-market-key` header.",
+        "security": [
+          { "apiMarketKey": [] }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -55,8 +61,21 @@
             }
           },
           "400": { "description": "Missing or invalid url" },
-          "404": { "description": "Target page not found" }
+          "401": { "description": "Missing or invalid api.market key" },
+          "403": { "description": "Refused target (private / internal / non-http address)" },
+          "413": { "description": "Target page too large (over 5 MB)" },
+          "415": { "description": "Target did not return HTML" },
+          "502": { "description": "Target page could not be fetched" }
         }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiMarketKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-api-market-key"
       }
     }
   }

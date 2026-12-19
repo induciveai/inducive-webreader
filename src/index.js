@@ -565,6 +565,114 @@ export function parseArticle(html, baseUrl) {
 
 // ---------- worker ----------
 
+const SECRET_HEADER = "x-inducive-webreader-secret";
+const FETCH_TIMEOUT_MS = 10000;
+const MAX_REDIRECTS = 5;
+
+// Hostnames we refuse outright (checked before any network access).
+const BLOCKED_HOST_EXACT = new Set([
+  "localhost", "metadata", "metadata.google.internal",
+  "cloudflare.com", "workers.dev", "pages.dev", "cloudflare-dns.com",
+]);
+const BLOCKED_HOST_SUFFIXES = [
+  ".localhost", ".local", ".internal", ".home", ".lan", ".corp", ".test",
+  ".example", ".invalid", ".onion",
+  // Cloudflare-internal / selector hosts
+  ".workers.dev", ".pages.dev", ".cloudflare.com", ".cloudflare-dns.com",
+  ".cloudflareclient.com", ".cloudflareaccess.com", ".trycloudflare.com",
+  ".tunnel.dev", ".cloudflarewarp.com", ".dev",
+];
+
+function isIPv4(s) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
+  if (!m) return null;
+  const o = [m[1], m[2], m[3], m[4]].map((x) => parseInt(x, 10));
+  if (o.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return null;
+  return o;
+}
+
+function ipv4Private(o) {
+  const [a, b, c, d] = o;
+  if (a === 0 || a === 10 || a === 127) return true; // 0/8, 10/8, 127/8 loopback
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64/10 CGNAT
+  if (a === 169 && b === 254) return true; // 169.254/16 link-local
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16/12
+  if (a === 192 && b === 0) return true; // 192.0.0/24 + 192.0.2/24
+  if (a === 192 && b === 168) return true; // 192.168/16
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18/15 benchmark
+  if (a === 198 && b === 51 && c === 100) return true; // 198.51.100/24
+  if (a === 203 && b === 0 && c === 113) return true; // 203.0.113/24
+  if (a >= 224) return true; // multicast + reserved
+  return false;
+}
+
+function ipv6Private(addr) {
+  const a = addr.toLowerCase();
+  if (a === "::" || a === "::1") return true; // unspecified + loopback
+  if (/^fe[89ab]/.test(a)) return true; // fe80::/10 link-local
+  if (/^f[cd]/.test(a)) return true; // fc00::/7 ULA
+  if (/^ff/.test(a)) return true; // multicast
+  if (a.startsWith("::ffff:")) return true; // IPv4-mapped
+  if (a.includes("2001:db8")) return true; // documentation
+  return false;
+}
+
+// Integer form e.g. http://2130706433 => 127.0.0.1
+function intToIPv4(n) {
+  return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+}
+
+function hostBlocked(hostname) {
+  const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+  if (!h) return true;
+  if (/^\d+$/.test(h)) {
+    const n = Number(h);
+    if (n <= 0xffffffff) return ipv4Private(intToIPv4(n));
+    return true;
+  }
+  const v4 = isIPv4(h);
+  if (v4) return ipv4Private(v4);
+  if (h.includes(":")) return ipv6Private(h);
+  if (!h.includes(".")) return true; // a bare single-label host (e.g. "intranet")
+  if (BLOCKED_HOST_EXACT.has(h)) return true;
+  for (const s of BLOCKED_HOST_SUFFIXES) if (h.endsWith(s)) return true;
+  return false;
+}
+
+function httpError(status, message) {
+  const e = new Error(message);
+  e.status = status;
+  return e;
+}
+
+// Parse + validate a target URL. Throws {status,message} on any refusal.
+function validateTarget(raw) {
+  const text = String(raw || "").trim();
+  if (!text) throw httpError(400, 'Missing "url". Send JSON {"url":"https://..."} or form field "url".');
+  let u;
+  try {
+    u = new URL(text);
+  } catch {
+    throw httpError(400, "Invalid URL.");
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:")
+    throw httpError(400, "Only http/https URLs are allowed.");
+  if (u.username || u.password)
+    throw httpError(400, "URLs with embedded credentials are not allowed.");
+  if (hostBlocked(u.hostname))
+    throw httpError(403, "Refusing to fetch this address (private, link-local or internal network).");
+  return u;
+}
+
+// Constant-time string compare (never leaks the secret length/diffs via timing).
+function safeEqual(a, b) {
+  const la = a.length, lb = b.length;
+  let diff = la ^ lb;
+  const max = Math.max(la, lb);
+  for (let i = 0; i < max; i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return diff === 0;
+}
+
 async function resolveBody(request) {
   const ct = request.headers.get("content-type") || "";
   if (ct.includes("application/json")) {
@@ -575,67 +683,101 @@ async function resolveBody(request) {
   return form ? form.get("url") : null;
 }
 
+function infoPayload(origin) {
+  return json({
+    name: "WebReader API",
+    description:
+      "POST a URL to get clean LLM-ready Markdown plus structured metadata (title, author, published date, main image, description).",
+    gateway: "https://api.market/store/inducive/webreader",
+    usage: {
+      method: "POST",
+      body: { url: "https://example.com/article" },
+      example:
+        'curl -X POST https://prod.api.market/api/v1/inducive/webreader/extract -H "x-api-market-key: <your key>" -H "content-type: application/json" -d \'{"url":"https://example.com/article"}\'',
+    },
+  });
+}
+
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
+
     if (request.method === "OPTIONS") return json({ ok: true });
-    if (request.method === "GET") {
-      return json({
-        name: "WebReader API",
-        description:
-          "POST a URL to get clean LLM-ready Markdown plus structured metadata (title, author, published date, main image, description).",
-        endpoint: url.origin + "/extract",
-        usage: {
-          method: "POST",
-          body: { url: "https://example.com/article" },
-          example:
-            'curl -X POST ' +
-            url.origin +
-            '/extract -H "content-type: application/json" -d \'{"url":"https://example.com/article"}\'',
-        },
-      });
+
+    // Health check stays public.
+    if (request.method === "GET" && url.pathname === "/health") {
+      return json({ ok: true, service: "webreader" });
     }
+
+    // Every other request must carry the shared secret the api.market gateway
+    // injects as a backend-authentication header. Anyone calling this Worker
+    // directly is told to go through the paid gateway.
+    const secret = (env && (env.GATEWAY_SECRET || "")) || "";
+    const provided = request.headers.get(SECRET_HEADER) || "";
+    if (!secret || !provided || !safeEqual(provided, secret)) {
+      return json(
+        { error: "Use this API through https://api.market/store/inducive/webreader" },
+        401
+      );
+    }
+
+    if (request.method === "GET") return infoPayload(url.origin);
     if (request.method !== "POST") return json({ error: "Method not allowed. Use POST." }, 405);
 
     const target = await resolveBody(request);
-    if (!target || typeof target !== "string" || !target.trim())
-      return json({ error: 'Missing "url". Send JSON {"url":"https://..."} or form field "url".' }, 400);
-
-    let parsed;
+    let current;
     try {
-      parsed = new URL(target.trim());
-    } catch {
-      return json({ error: "Invalid URL." }, 400);
+      current = validateTarget(target);
+    } catch (e) {
+      return json({ error: e.message }, e.status || 400);
     }
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
-      return json({ error: "Only http/https URLs are allowed." }, 400);
 
     let resp;
     try {
-      resp = await fetch(parsed.toString(), {
-        method: "GET",
-        headers: {
-          "user-agent": USER_AGENT,
-          accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-          "accept-language": "en-US,en;q=0.9",
-        },
-        redirect: "follow",
-        signal: AbortSignal.timeout(15000),
-      });
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+        resp = await fetch(current.toString(), {
+          method: "GET",
+          headers: {
+            "user-agent": USER_AGENT,
+            accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "accept-language": "en-US,en;q=0.9",
+          },
+          redirect: "manual",
+          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        });
+        if (resp.status >= 300 && resp.status < 400) {
+          const loc = resp.headers.get("location");
+          if (!loc) break;
+          if (hop === MAX_REDIRECTS) throw httpError(502, "Too many redirects.");
+          let next;
+          try {
+            next = new URL(loc, current);
+          } catch {
+            break;
+          }
+          current = validateTarget(next.toString()); // re-validate every hop
+          continue;
+        }
+        break;
+      }
     } catch (e) {
-      return json({ error: "Fetch failed: " + (e.message || e), url: parsed.toString() }, 502);
+      if (e && e.status) return json({ error: e.message }, e.status);
+      return json(
+        { error: "Fetch failed: " + (e && e.message ? e.message : e), url: current && current.toString() },
+        502
+      );
     }
-    if (!resp.ok) return json({ error: "Upstream returned HTTP " + resp.status, url: parsed.toString() }, 502);
+    if (!resp.ok) return json({ error: "Upstream returned HTTP " + resp.status, url: current.toString() }, 502);
 
     const contentType = resp.headers.get("content-type") || "";
     if (!contentType.includes("html") && !contentType.includes("xml") && !contentType.includes("text/plain"))
-      return json({ error: "URL did not return HTML (content-type: " + contentType + ")" }, 415);
+      return json({ error: "URL did not return HTML (content-type: " + contentType + ")", url: current.toString() }, 415);
 
     const buf = await resp.arrayBuffer();
-    if (buf.byteLength > MAX_BYTES) return json({ error: "Page too large (> 5 MB)." }, 413);
+    if (buf.byteLength > MAX_BYTES) return json({ error: "Page too large (> 5 MB).", url: current.toString() }, 413);
     const body = new TextDecoder("utf-8").decode(buf);
 
-    const result = parseArticle(body, parsed.toString());
-    return json({ url: parsed.toString(), ...result });
+    const result = parseArticle(body, current.toString());
+    return json({ url: current.toString(), ...result });
   },
 };
