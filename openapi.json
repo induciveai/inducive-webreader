@@ -1,0 +1,63 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "WebReader",
+    "version": "1.0.0",
+    "description": "Turn any web page URL into clean, LLM-ready Markdown plus structured metadata (title, author, published date, main image, description). Pure fetch + parse — no LLM call, so it's fast and cheap."
+  },
+  "servers": [
+    { "url": "https://reader.inducive.ai" }
+  ],
+  "paths": {
+    "/extract": {
+      "post": {
+        "operationId": "extract",
+        "summary": "Extract a URL's content as Markdown + metadata",
+        "description": "POST a URL and get back the page's main article as clean Markdown, plus title, author, published date, main image and description.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["url"],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "The web page URL to read (http or https).",
+                    "example": "https://github.blog/2023-11-08-the-state-of-open-source-and-ai/"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful extraction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": { "type": "string" },
+                    "title": { "type": "string", "nullable": true },
+                    "author": { "type": "string", "nullable": true },
+                    "published_at": { "type": "string", "nullable": true },
+                    "image": { "type": "string", "nullable": true },
+                    "description": { "type": "string", "nullable": true },
+                    "markdown": { "type": "string" },
+                    "word_count": { "type": "integer" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Missing or invalid url" },
+          "404": { "description": "Target page not found" }
+        }
+      }
+    }
+  }
+}
