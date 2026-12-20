@@ -1,24 +1,30 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "WebReader",
+    "title": "Docs to Markdown API (WebReader)",
     "version": "1.0.0",
-    "description": "Turn any web page URL into clean, LLM-ready Markdown plus structured metadata (title, author, published date, main image, description). Pure fetch + parse — no LLM call, so it's fast and cheap. Sold exclusively through api.market."
+    "description": "Turn a documentation page, blog post or help-center article into clean, LLM-ready **Markdown** plus structured metadata (**title**, **author**, **published date**, **main image**, **description**)\nin one POST.\n\nWebReader is a deterministic fetch-and-parse service \u2014 there is **no LLM in the request path**, so the text you get back is the page's own words, the output is reproducible, and a typical docs page returns in under a second.\n\n**Authentication** \u2014 send your api.market key in the `x-api-market-key` header on every request.\n\n**Base URL** \u2014 all requests go through the api.market gateway at `https://prod.api.market/api/v1/inducive/webreader`.\n\n**Limits** \u2014 one URL per request; public pages only; pages over 5 MB are refused; fetch-and-parse only (no headless browser).\n\n**Docs & status** \u2014 https://inducive.ai/webreader/docs/ \u00b7 https://reader.inducive.ai/health"
   },
   "servers": [
-    { "url": "https://prod.api.market/api/v1/inducive/webreader" }
+    {
+      "url": "https://prod.api.market/api/v1/inducive/webreader"
+    }
   ],
   "security": [
-    { "apiMarketKey": [] }
+    {
+      "apiMarketKey": []
+    }
   ],
   "paths": {
     "/extract": {
       "post": {
         "operationId": "extract",
         "summary": "Extract a URL's content as Markdown + metadata",
-        "description": "POST a URL and get back the page's main article as clean Markdown, plus title, author, published date, main image and description. Called through the api.market gateway; pass your api.market key in the `x-api-market-key` header.",
+        "description": "POST a web page URL and receive the page's main article as clean Markdown, plus its title, author, published date, main image, description and word count.\n\nA JSON body with a `url` field is preferred; a form-encoded `url` field also works. Fields the page does not declare come back as `null`, not missing.",
         "security": [
-          { "apiMarketKey": [] }
+          {
+            "apiMarketKey": []
+          }
         ],
         "requestBody": {
           "required": true,
@@ -26,7 +32,9 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["url"],
+                "required": [
+                  "url"
+                ],
                 "properties": {
                   "url": {
                     "type": "string",
@@ -41,31 +49,279 @@
         },
         "responses": {
           "200": {
-            "description": "Successful extraction",
+            "description": "Successful extraction.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "url": { "type": "string" },
-                    "title": { "type": "string", "nullable": true },
-                    "author": { "type": "string", "nullable": true },
-                    "published_at": { "type": "string", "nullable": true },
-                    "image": { "type": "string", "nullable": true },
-                    "description": { "type": "string", "nullable": true },
-                    "markdown": { "type": "string" },
-                    "word_count": { "type": "integer" }
+                    "url": {
+                      "type": "string",
+                      "description": "Final URL after redirects."
+                    },
+                    "title": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Page or article title."
+                    },
+                    "author": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Byline when the page declares one."
+                    },
+                    "published_at": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "ISO 8601 timestamp when the page declares one."
+                    },
+                    "image": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Main / hero image URL when present."
+                    },
+                    "description": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Meta description or og:description when present."
+                    },
+                    "markdown": {
+                      "type": "string",
+                      "description": "Main content as Markdown; navigation, ads and boilerplate removed."
+                    },
+                    "word_count": {
+                      "type": "integer",
+                      "description": "Words in the extracted Markdown."
+                    }
+                  }
+                },
+                "example": {
+                  "url": "https://blog.github.com/news-insights/research/the-state-of-open-source-and-ai/",
+                  "title": "Octoverse: The state of open source and rise of AI in 2023",
+                  "author": "Kyle Daigle",
+                  "published_at": "2023-11-08T17:10:15.000Z",
+                  "image": "https://blog.github.com/wp-content/uploads/2023/11/github-octoverse-hero-image-2023.png",
+                  "description": "In this year\u2019s Octoverse report, we study how open source activity around AI, the cloud, and Git are changing the developer experience.",
+                  "markdown": "# Octoverse: The state of open source and rise of AI in 2023\n\nWhat does it mean for a new technology to go mainstream?\n\nFirst released in 2005, Git was still a new open source version control system when we founded GitHub. Today, Git is a foundational element of the modern developer experience\u201493% of developers use it to build and deploy software everywhere.\n\n\u2026",
+                  "word_count": 4540
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid `url`, or a non-http(s) URL.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Human-readable error message."
+                    },
+                    "url": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "The URL that failed, when relevant."
+                    },
+                    "status": {
+                      "type": "integer",
+                      "nullable": true,
+                      "description": "HTTP status of the failed upstream fetch, when relevant."
+                    }
+                  }
+                },
+                "examples": {
+                  "missing": {
+                    "value": {
+                      "error": "Missing \"url\". Send JSON {\"url\":\"https://...\"} or form field \"url\"."
+                    }
+                  },
+                  "invalid": {
+                    "value": {
+                      "error": "Invalid URL."
+                    }
                   }
                 }
               }
             }
           },
-          "400": { "description": "Missing or invalid url" },
-          "401": { "description": "Missing or invalid api.market key" },
-          "403": { "description": "Refused target (private / internal / non-http address)" },
-          "413": { "description": "Target page too large (over 5 MB)" },
-          "415": { "description": "Target did not return HTML" },
-          "502": { "description": "Target page could not be fetched" }
+          "401": {
+            "description": "Missing or invalid api.market key (returned by the gateway).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Human-readable error message."
+                    },
+                    "url": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "The URL that failed, when relevant."
+                    },
+                    "status": {
+                      "type": "integer",
+                      "nullable": true,
+                      "description": "HTTP status of the failed upstream fetch, when relevant."
+                    }
+                  }
+                },
+                "example": {
+                  "error": "No x-api-market-key or x-magicapi-key defined in headers"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused target: private, link-local or internal network address.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Human-readable error message."
+                    },
+                    "url": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "The URL that failed, when relevant."
+                    },
+                    "status": {
+                      "type": "integer",
+                      "nullable": true,
+                      "description": "HTTP status of the failed upstream fetch, when relevant."
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Refusing to fetch this address (private, link-local or internal network)."
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Target page too large (over 5 MB).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Human-readable error message."
+                    },
+                    "url": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "The URL that failed, when relevant."
+                    },
+                    "status": {
+                      "type": "integer",
+                      "nullable": true,
+                      "description": "HTTP status of the failed upstream fetch, when relevant."
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Page too large (> 5 MB).",
+                  "url": "https://example.com"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Target URL did not return HTML.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Human-readable error message."
+                    },
+                    "url": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "The URL that failed, when relevant."
+                    },
+                    "status": {
+                      "type": "integer",
+                      "nullable": true,
+                      "description": "HTTP status of the failed upstream fetch, when relevant."
+                    }
+                  }
+                },
+                "example": {
+                  "error": "URL did not return HTML (content-type: application/octet-stream)",
+                  "url": "https://example.com"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded for your plan (returned by the gateway).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Human-readable error message."
+                    },
+                    "url": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "The URL that failed, when relevant."
+                    },
+                    "status": {
+                      "type": "integer",
+                      "nullable": true,
+                      "description": "HTTP status of the failed upstream fetch, when relevant."
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Rate limit exceeded. Upgrade your plan or retry later."
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Target page could not be fetched (unreachable, blocked, or bot-protected).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Human-readable error message."
+                    },
+                    "url": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "The URL that failed, when relevant."
+                    },
+                    "status": {
+                      "type": "integer",
+                      "nullable": true,
+                      "description": "HTTP status of the failed upstream fetch, when relevant."
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Upstream returned HTTP 530",
+                  "url": "https://example.com"
+                }
+              }
+            }
+          }
         }
       }
     }
@@ -75,7 +331,8 @@
       "apiMarketKey": {
         "type": "apiKey",
         "in": "header",
-        "name": "x-api-market-key"
+        "name": "x-api-market-key",
+        "description": "Your api.market API key. Get one from the api.market dashboard under the product's plans."
       }
     }
   }
