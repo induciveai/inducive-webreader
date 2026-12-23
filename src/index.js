@@ -5,7 +5,7 @@
 // Self-contained: only htmlparser2 for parsing; extraction + Markdown are hand-rolled
 // to keep the bundle small (deployable through the Cloudflare MCP execute path).
 
-import { parseDocument } from "htmlparser2";
+import { DomHandler, Parser } from "htmlparser2";
 
 const USER_AGENT =
   "Mozilla/5.0 (compatible; WebReaderBot/1.0; +https://inducive.ai) AppleWebKit/537.36";
@@ -111,6 +111,48 @@ function textOf(node) {
     if (n.type === "text") s += decodeEntities(n.data);
   });
   return s;
+}
+
+// ---------- parsing ----------
+
+const CELL_RULE = { closes: ["td", "th"], within: ["tr", "table", "template"] };
+const ROW_RULE = {
+  closes: ["tr", "caption", "colgroup"],
+  within: ["thead", "tbody", "tfoot", "table", "template"],
+};
+const SECTION_RULE = {
+  closes: ["thead", "tbody", "tfoot", "tr", "caption", "colgroup"],
+  within: ["table", "template"],
+};
+const TABLE_RULES = new Map([
+  ["td", CELL_RULE],
+  ["th", CELL_RULE],
+  ["tr", ROW_RULE],
+  ["thead", SECTION_RULE],
+  ["tbody", SECTION_RULE],
+  ["tfoot", SECTION_RULE],
+]);
+
+class TableAwareParser extends Parser {
+  emitOpenTag(name) {
+    const rule = TABLE_RULES.get(name);
+    if (rule) this.closeOpenTableParts(rule);
+    super.emitOpenTag(name);
+  }
+
+  closeOpenTableParts({ closes, within }) {
+    let count = 0;
+    for (let i = 0; i < this.stack.length && !within.includes(this.stack[i]); i++) {
+      if (closes.includes(this.stack[i])) count = i + 1;
+    }
+    for (let i = 0; i < count; i++) this.cbs.onclosetag(this.stack.shift(), true);
+  }
+}
+
+function parseHtml(html) {
+  const handler = new DomHandler();
+  new TableAwareParser(handler, { decodeEntities: false }).end(html);
+  return handler.root;
 }
 
 // ---------- metadata ----------
@@ -636,7 +678,7 @@ function nodeToMarkdown(contentNode) {
 // ---------- main parse ----------
 
 export function parseArticle(html, baseUrl) {
-  const doc = parseDocument(html, { decodeEntities: false });
+  const doc = parseHtml(html);
   const title = extractTitle(doc);
   const author = extractAuthor(doc);
   const publishedAt = extractDate(doc);
