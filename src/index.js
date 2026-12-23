@@ -327,6 +327,26 @@ function decodeEntities(s) {
     );
 }
 
+const HEADING_ANCHOR_MARK = /^[¶#§]$/;
+
+function renderChildren(n, depth) {
+  const out = [];
+  for (const c of n.children || []) inlineRender(c, out, depth + 1);
+  return out.join("");
+}
+
+function pushTrimmed(out, raw, wrap) {
+  const spaced = raw.replace(/\s+/g, " ");
+  const text = spaced.trim();
+  if (!text) {
+    out.push(spaced);
+    return;
+  }
+  const before = spaced.startsWith(" ") ? " " : "";
+  const after = spaced.endsWith(" ") ? " " : "";
+  out.push(before + wrap(text) + after);
+}
+
 // inline render with a depth cap to survive pathological nesting
 function inlineRender(n, out, depth = 0) {
   if (!n || depth > 200) {
@@ -344,46 +364,30 @@ function inlineRender(n, out, depth = 0) {
       out.push(" ");
       return;
     case "a": {
-      const href = attr(n, "href");
-      const txt = inlineText(n, depth + 1);
-      if (!txt) return;
-      if (href && !/^(javascript:|mailto:|#)/i.test(href) && href.trim())
-        out.push(`[${txt}](${href.trim()})`);
-      else out.push(txt);
+      const href = decodeEntities(attr(n, "href") || "").trim();
+      const inner = renderChildren(n, depth);
+      if (href.startsWith("#") && HEADING_ANCHOR_MARK.test(inner.trim())) return;
+      const isLinkable = href && !/^(javascript:|mailto:|#)/i.test(href);
+      pushTrimmed(out, inner, (text) => (isLinkable ? `[${text}](${href})` : text));
       return;
     }
     case "img": {
-      const src = attr(n, "src");
+      const src = decodeEntities(attr(n, "src"));
       const alt = (attr(n, "alt") || "").trim();
       if (src && !/^data:/i.test(src)) out.push(` ![${alt}](${src}) `);
       return;
     }
     case "strong":
-    case "b": {
-      const t = inlineText(n, depth + 1);
-      if (t) out.push(`**${t}**`);
+    case "b":
+      pushTrimmed(out, renderChildren(n, depth), (text) => `**${text}**`);
       return;
-    }
     case "em":
-    case "i": {
-      const t = inlineText(n, depth + 1);
-      if (t) out.push(`*${t}*`);
+    case "i":
+      pushTrimmed(out, renderChildren(n, depth), (text) => `*${text}*`);
       return;
-    }
-    case "code": {
-      const t = inlineText(n, depth + 1);
-      if (t) out.push(`\`${t}\``);
+    case "code":
+      pushTrimmed(out, textOf(n), (text) => `\`${text}\``);
       return;
-    }
-    case "mark":
-    case "sup":
-    case "sub":
-    case "u":
-    case "small": {
-      const t = inlineText(n, depth + 1);
-      if (t) out.push(t);
-      return;
-    }
     default:
       for (const c of n.children || []) inlineRender(c, out, depth + 1);
   }
