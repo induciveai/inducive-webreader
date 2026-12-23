@@ -5,7 +5,7 @@
 // Self-contained: only htmlparser2 for parsing; extraction + Markdown are hand-rolled
 // to keep the bundle small (deployable through the Cloudflare MCP execute path).
 
-import { parseDocument } from "htmlparser2";
+import { DomHandler, Parser } from "htmlparser2";
 
 const USER_AGENT =
   "Mozilla/5.0 (compatible; WebReaderBot/1.0; +https://inducive.ai) AppleWebKit/537.36";
@@ -111,6 +111,48 @@ function textOf(node) {
     if (n.type === "text") s += decodeEntities(n.data);
   });
   return s;
+}
+
+// ---------- parsing ----------
+
+const CELL_RULE = { closes: ["td", "th"], within: ["tr", "table", "template"] };
+const ROW_RULE = {
+  closes: ["tr", "caption", "colgroup"],
+  within: ["thead", "tbody", "tfoot", "table", "template"],
+};
+const SECTION_RULE = {
+  closes: ["thead", "tbody", "tfoot", "tr", "caption", "colgroup"],
+  within: ["table", "template"],
+};
+const TABLE_RULES = new Map([
+  ["td", CELL_RULE],
+  ["th", CELL_RULE],
+  ["tr", ROW_RULE],
+  ["thead", SECTION_RULE],
+  ["tbody", SECTION_RULE],
+  ["tfoot", SECTION_RULE],
+]);
+
+class TableAwareParser extends Parser {
+  emitOpenTag(name) {
+    const rule = TABLE_RULES.get(name);
+    if (rule) this.closeOpenTableParts(rule);
+    super.emitOpenTag(name);
+  }
+
+  closeOpenTableParts({ closes, within }) {
+    let count = 0;
+    for (let i = 0; i < this.stack.length && !within.includes(this.stack[i]); i++) {
+      if (closes.includes(this.stack[i])) count = i + 1;
+    }
+    for (let i = 0; i < count; i++) this.cbs.onclosetag(this.stack.shift(), true);
+  }
+}
+
+function parseHtml(html) {
+  const handler = new DomHandler();
+  new TableAwareParser(handler, { decodeEntities: false }).end(html);
+  return handler.root;
 }
 
 // ---------- metadata ----------
@@ -257,13 +299,20 @@ function isArticleHeader(n) {
   return Boolean(closestLandmark(n) && findFirst(n, (c) => isElement(c) && tagName(c) === "h1"));
 }
 
+function isInsideDefinition(n) {
+  for (let p = n.parent; p; p = p.parent) {
+    if (isElement(p) && tagName(p) === "dd") return true;
+  }
+  return false;
+}
+
 function isNoiseElement(n) {
   const name = tagName(n);
   if (SKIP_TAGS.has(name)) return true;
   const role = (attr(n, "role") || "").toLowerCase();
   if (SKIP_ROLE.has(role)) return true;
   const cls = (attr(n, "class") || "") + " " + (attr(n, "id") || "");
-  if (cls.trim() && classHasNoise(cls) && (classHasNoise(cls, "header") || !isArticleHeader(n))) return true;
+  if (cls.trim() && classHasNoise(cls) && !isInsideDefinition(n) && (classHasNoise(cls, "header") || !isArticleHeader(n))) return true;
   if ((attr(n, "aria-hidden") || "").toLowerCase() === "true") return true;
   return false;
 }
@@ -601,7 +650,7 @@ function renderNode(n, out, depth = 0) {
     if (t) out.push("\n*" + t + "*\n");
     return;
   }
-  if (name === "dt" || name === "dd") {
+  if (name === "dt") {
     const t = inlineText(n);
     if (t) out.push("\n**" + t + "**\n");
     return;
@@ -628,7 +677,7 @@ function nodeToMarkdown(contentNode) {
 // ---------- main parse ----------
 
 export function parseArticle(html, baseUrl) {
-  const doc = parseDocument(html, { decodeEntities: false });
+  const doc = parseHtml(html);
   const title = extractTitle(doc);
   const author = extractAuthor(doc);
   const publishedAt = extractDate(doc);
