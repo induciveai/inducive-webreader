@@ -51,6 +51,11 @@ const cases = [
     '<dl><dt>Jar</dt><dd><dl><dt id="jar.set_cookie">set_cookie</dt><dd>Sets it.</dd></dl><ul><li class="table-header-group">header group</li></ul></dd></dl>',
     "**Jar**\n\n**set_cookie**\n\nSets it.\n\n- header group",
   ],
+  [
+    "table inside dd has its delimiter row after the header",
+    "<dl><dt>t</dt><dd><table><thead><tr><th>H</th></tr></thead><tbody><tr><td>a</td></tr><tr><td>b</td></tr></tbody></table></dd></dl>",
+    "**t**\n\n| H |\n| --- |\n| a |\n| b |",
+  ],
 ];
 
 for (const [name, html, expected] of cases) {
