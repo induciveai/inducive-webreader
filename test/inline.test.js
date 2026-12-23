@@ -54,3 +54,8 @@ test("main image skips data placeholders", () => {
   const html = '<html><body><img src="data:image/gif;base64,R0lGOD"><img src="../hero.png"></body></html>';
   assert.equal(page(html).image, "https://docs.example.com/3/hero.png");
 });
+
+// ENG-57: text sitting directly in a block (no <p>) must keep the spaces around inline children.
+test("block's direct text keeps spaces around inline elements (ENG-57)", () => {
+  assert.equal(render("<div>hello <span>big</span> world</div>"), "hello big world");
+});
