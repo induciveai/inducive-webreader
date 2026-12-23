@@ -257,13 +257,20 @@ function isArticleHeader(n) {
   return Boolean(closestLandmark(n) && findFirst(n, (c) => isElement(c) && tagName(c) === "h1"));
 }
 
+function isInsideDefinition(n) {
+  for (let p = n.parent; p; p = p.parent) {
+    if (isElement(p) && tagName(p) === "dd") return true;
+  }
+  return false;
+}
+
 function isNoiseElement(n) {
   const name = tagName(n);
   if (SKIP_TAGS.has(name)) return true;
   const role = (attr(n, "role") || "").toLowerCase();
   if (SKIP_ROLE.has(role)) return true;
   const cls = (attr(n, "class") || "") + " " + (attr(n, "id") || "");
-  if (cls.trim() && classHasNoise(cls) && (classHasNoise(cls, "header") || !isArticleHeader(n))) return true;
+  if (cls.trim() && classHasNoise(cls) && !isInsideDefinition(n) && (classHasNoise(cls, "header") || !isArticleHeader(n))) return true;
   if ((attr(n, "aria-hidden") || "").toLowerCase() === "true") return true;
   return false;
 }
@@ -447,6 +454,30 @@ function inlineText(n, depth = 0) {
   return out.join("").replace(/\s+/g, " ").trim();
 }
 
+const PLAIN_CONTAINER = /^(div|section|article|main|header|footer|aside|nav|address|details|summary|center|figure)$/;
+
+function renderFlow(n, out, depth) {
+  if (depth > 200) return;
+  let inlineRun = [];
+  const flush = () => {
+    const text = inlineRun.join("").replace(/\s+/g, " ").trim();
+    if (text) out.push("\n" + text + "\n");
+    inlineRun = [];
+  };
+  for (const c of n.children || []) {
+    if (isElement(c) && isNoiseElement(c)) continue;
+    const name = isElement(c) ? tagName(c) : "";
+    if (!BLOCK.test(name)) {
+      inlineRender(c, inlineRun, depth + 1);
+      continue;
+    }
+    flush();
+    if (PLAIN_CONTAINER.test(name)) renderFlow(c, out, depth + 1);
+    else renderNode(c, out, depth + 1);
+  }
+  flush();
+}
+
 function tableCells(row) {
   return (row.children || []).filter(
     (c) => isElement(c) && (tagName(c) === "td" || tagName(c) === "th")
@@ -574,9 +605,13 @@ function renderNode(n, out, depth = 0) {
     for (const c of n.children || []) renderNode(c, out, depth + 1);
     return;
   }
-  if (name === "dt" || name === "dd") {
+  if (name === "dt") {
     const t = inlineText(n);
     if (t) out.push("\n**" + t + "**\n");
+    return;
+  }
+  if (name === "dd") {
+    renderFlow(n, out, depth);
     return;
   }
   if (name === "br") {
