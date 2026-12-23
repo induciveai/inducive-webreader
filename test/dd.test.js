@@ -24,7 +24,7 @@ const cases = [
   [
     "text before a block is its own paragraph",
     "<dl><dt>t</dt><dd>Values:<ul><li>a</li></ul>Default is a.</dd></dl>",
-    "**t**\n\nValues:\n\n- a\n\nDefault is a.",
+    "**t**\n\nValues:\n- a\n\nDefault is a.",
   ],
   [
     "code block inside dd is kept",

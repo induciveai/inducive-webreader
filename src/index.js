@@ -496,26 +496,37 @@ function inlineText(n, depth = 0) {
   return out.join("").replace(/\s+/g, " ").trim();
 }
 
-const PLAIN_CONTAINER = /^(div|section|article|main|header|footer|aside|nav|address|details|summary|center|figure)$/;
+const breaksRun = (n) => isElement(n) && (BLOCK.test(tagName(n)) || tagName(n) === "br" || tagName(n) === "img");
+
+const isVisible = (n) =>
+  n.type === "text" || (isElement(n) && !isNoiseElement(n) && (tagName(n) !== "img" || Boolean(attr(n, "src"))));
+
+function visibleCopy(n, depth) {
+  if (!isElement(n) || depth > 200) return n;
+  const children = (n.children || []).filter(isVisible).map((c) => visibleCopy(c, depth + 1));
+  return { type: n.type, name: n.name, attribs: n.attribs, children };
+}
+
+function flowNodes(n, depth) {
+  if (depth > 200) return [];
+  return (n.children || []).filter(isVisible).flatMap((c) => {
+    if (c.type === "text" || breaksRun(c)) return [c];
+    return findFirst(c, breaksRun) ? flowNodes(c, depth + 1) : [visibleCopy(c, depth + 1)];
+  });
+}
 
 function renderFlow(n, out, depth) {
-  if (depth > 200) return;
-  let inlineRun = [];
+  let run = [];
   const flush = () => {
-    const text = inlineRun.join("").replace(/\s+/g, " ").trim();
-    if (text) out.push("\n" + text + "\n");
-    inlineRun = [];
+    const text = run.join("").replace(/\s+/g, " ").trim();
+    if (text) out.push(text);
+    run = [];
   };
-  for (const c of n.children || []) {
-    if (isElement(c) && isNoiseElement(c)) continue;
-    const name = isElement(c) ? tagName(c) : "";
-    if (!BLOCK.test(name)) {
-      inlineRender(c, inlineRun, depth + 1);
-      continue;
-    }
-    flush();
-    if (PLAIN_CONTAINER.test(name)) renderFlow(c, out, depth + 1);
-    else renderNode(c, out, depth + 1);
+  for (const c of flowNodes(n, depth)) {
+    if (breaksRun(c)) {
+      flush();
+      renderNode(c, out, depth + 1);
+    } else inlineRender(c, run, depth + 1);
   }
   flush();
 }
@@ -562,7 +573,7 @@ function renderNode(n, out, depth = 0) {
   }
   if (name === "blockquote") {
     const inner = [];
-    for (const c of n.children || []) renderNode(c, inner, depth + 1);
+    renderFlow(n, inner, depth);
     const lines = inner.join("").split("\n").filter((l) => l.trim());
     if (lines.length) out.push("\n\n" + lines.map((l) => "> " + l.trim()).join("\n") + "\n");
     return;
@@ -634,26 +645,14 @@ function renderNode(n, out, depth = 0) {
     out.push("\n");
     return;
   }
-  if (name === "figure") {
-    for (const c of n.children || []) renderNode(c, out, depth + 1);
-    return;
-  }
   if (name === "figcaption") {
     const t = inlineText(n);
     if (t) out.push("\n*" + t + "*\n");
     return;
   }
-  if (name === "dl") {
-    for (const c of n.children || []) renderNode(c, out, depth + 1);
-    return;
-  }
   if (name === "dt") {
     const t = inlineText(n);
     if (t) out.push("\n**" + t + "**\n");
-    return;
-  }
-  if (name === "dd") {
-    renderFlow(n, out, depth);
     return;
   }
   if (name === "br") {
@@ -662,7 +661,7 @@ function renderNode(n, out, depth = 0) {
   }
   const edge = BLOCK.test(name) ? "\n" : "";
   out.push(edge);
-  for (const c of n.children || []) renderNode(c, out, depth + 1);
+  renderFlow(n, out, depth);
   out.push(edge);
 }
 
