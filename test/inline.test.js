@@ -68,3 +68,8 @@ const blockCases = [
 for (const [name, html, expected] of blockCases) {
   test(name, () => assert.equal(render(html), expected));
 }
+
+test("table row groups do not split the table", () => {
+  const html = "<table><thead><tr><th>H1</th><th>H2</th></tr></thead><tbody><tr><td>a</td><td>b</td></tr></tbody><tfoot><tr><td>c</td><td>d</td></tr></tfoot></table>";
+  assert.equal(render(html), "| H1 | H2 |\n| a | b |\n| c | d |");
+});
