@@ -65,12 +65,22 @@ function findFirst(root, match) {
   return found;
 }
 
-function textLen(node) {
-  let len = 0;
-  forEachNode(node, (n) => {
-    if (n.type === "text") len += n.data.replace(/\s+/g, " ").trim().length;
-  });
-  return len;
+function measureRendered(root) {
+  let textLength = 0;
+  let paragraphs = 0;
+  let elements = 0;
+  const stack = [root];
+  while (stack.length) {
+    const n = stack.pop();
+    if (n.type === "text") textLength += n.data.replace(/\s+/g, " ").trim().length;
+    if (isElement(n)) {
+      if (SKIP_TAGS.has(tagName(n))) continue;
+      elements++;
+      if (tagName(n) === "p") paragraphs++;
+    }
+    for (const child of n.children || []) stack.push(child);
+  }
+  return { textLength, paragraphs, elements };
 }
 
 function attr(n, name) {
@@ -226,13 +236,25 @@ const CONTENT_WORDS = new Set([
   "article", "post", "entry", "content", "story", "body", "main", "page", "single",
 ]);
 
-function classHasNoise(cls) {
+function classHasNoise(cls, exemptWord) {
   const tokens = cls.toLowerCase().split(/[\s\-_:]+/);
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
-    if (NOISE_WORDS.has(t) && !CONTENT_WORDS.has(tokens[i - 1])) return true;
+    if (t !== exemptWord && NOISE_WORDS.has(t) && !CONTENT_WORDS.has(tokens[i - 1])) return true;
   }
   return false;
+}
+
+const isLandmark = (n) => isElement(n) && (tagName(n) === "article" || tagName(n) === "main");
+
+function closestLandmark(n) {
+  let p = n.parent;
+  while (p && !isLandmark(p)) p = p.parent;
+  return p;
+}
+
+function isArticleHeader(n) {
+  return Boolean(closestLandmark(n) && findFirst(n, (c) => isElement(c) && tagName(c) === "h1"));
 }
 
 function isNoiseElement(n) {
@@ -241,7 +263,7 @@ function isNoiseElement(n) {
   const role = (attr(n, "role") || "").toLowerCase();
   if (SKIP_ROLE.has(role)) return true;
   const cls = (attr(n, "class") || "") + " " + (attr(n, "id") || "");
-  if (cls.trim() && classHasNoise(cls)) return true;
+  if (cls.trim() && classHasNoise(cls) && (classHasNoise(cls, "header") || !isArticleHeader(n))) return true;
   if ((attr(n, "aria-hidden") || "").toLowerCase() === "true") return true;
   return false;
 }
@@ -249,19 +271,19 @@ function isNoiseElement(n) {
 const BLOCK = /^h[1-6]$|^p$|^div$|^section$|^article$|^blockquote$|^pre$|^ul$|^ol$|^li$|^table$|^tr$|^figure$|^td$|^th$|^dl$|^dt$|^dd$/;
 
 function scoreContent(el) {
-  const txt = textLen(el);
-  if (txt < 250) return -1;
-  let p = 0;
-  let tagCount = 1;
-  forEachNode(el, (n) => {
-    if (isElement(n)) {
-      tagCount++;
-      if (tagName(n) === "p") p++;
-    }
-  });
-  const density = txt / Math.max(1, tagCount);
+  const { textLength, paragraphs, elements } = measureRendered(el);
+  if (textLength < 250) return -1;
+  const density = textLength / Math.max(1, elements);
   // paragraphs matter most, then tight text density, then a mild log length bonus
-  return p * 50 + density * 40 + Math.log10(txt + 1) * 100;
+  return paragraphs * 50 + density * 40 + Math.log10(textLength + 1) * 100;
+}
+
+function widenFragmentToLandmark(el) {
+  if (isLandmark(el)) return el;
+  const landmark = closestLandmark(el);
+  if (!landmark || isNoiseElement(landmark)) return el;
+  const isFragment = measureRendered(el).textLength < measureRendered(landmark).textLength / 2;
+  return isFragment ? landmark : el;
 }
 
 const CONTENT_CLASS_RE = /(^|[\s\-_])(article|post|entry|content|story|main|body)([\s\-_]|$)/i;
@@ -272,10 +294,9 @@ function findMainContent(root) {
   const candidates = findAll(root, (n) => {
     if (!isElement(n)) return false;
     const name = tagName(n);
-    if (name === "html" || name === "head" || name === "body") return false;
-    if (name === "article" || name === "main") return true;
+    if (name === "html" || name === "body") return false;
     const cls = (attr(n, "class") || "") + " " + (attr(n, "id") || "");
-    return CONTENT_CLASS_RE.test(cls);
+    return (isLandmark(n) || CONTENT_CLASS_RE.test(cls)) && !isNoiseElement(n);
   });
   for (const c of candidates) {
     const s = scoreContent(c);
@@ -284,7 +305,7 @@ function findMainContent(root) {
       best = c;
     }
   }
-  if (best && bestScore > 0) return best;
+  if (best && bestScore > 0) return widenFragmentToLandmark(best);
   return findFirst(root, (n) => isElement(n) && tagName(n) === "body") || root;
 }
 
