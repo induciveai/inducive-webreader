@@ -6,7 +6,7 @@
   "description": "WebReader API: POST a URL -> clean LLM-ready Markdown + metadata. Cloudflare Worker.",
   "scripts": {
     "build": "esbuild src/index.js --bundle --format=esm --outfile=dist/worker.js --target=es2022 --minify --alias:entities/lib/decode.js=./src/entity-stub.js --alias:entities=./src/entity-stub.js",
-    "test": "npm run build && node --test test/inline.test.js test/extraction.test.js test/table.test.js test/dd.test.js",
+    "test": "npm run build && node --test test/inline.test.js test/extraction.test.js test/table.test.js test/dd.test.js test/content-check.test.js",
     "smoke": "node test/extract.test.js"
   },
   "dependencies": {
