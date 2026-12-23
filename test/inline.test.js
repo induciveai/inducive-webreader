@@ -71,7 +71,7 @@ for (const [name, html, expected] of blockCases) {
 
 test("table row groups do not split the table", () => {
   const html = "<table><thead><tr><th>H1</th><th>H2</th></tr></thead><tbody><tr><td>a</td><td>b</td></tr></tbody><tfoot><tr><td>c</td><td>d</td></tr></tfoot></table>";
-  assert.equal(render(html), "| H1 | H2 |\n| a | b |\n| c | d |");
+  assert.equal(render(html), "| H1 | H2 |\n| --- | --- |\n| a | b |\n| c | d |");
 });
 
 test("block's direct text keeps spaces around inline elements (ENG-57)", () => {

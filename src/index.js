@@ -482,6 +482,21 @@ function renderFlow(n, out, depth) {
   flush();
 }
 
+function tableCells(row) {
+  return (row.children || []).filter(
+    (c) => isElement(c) && (tagName(c) === "td" || tagName(c) === "th")
+  );
+}
+
+function unwrapTableSection(node) {
+  if (!isElement(node) || !/^(thead|tbody|tfoot)$/.test(tagName(node))) return [node];
+  return isNoiseElement(node) ? [] : node.children || [];
+}
+
+function isHeaderCandidate(node) {
+  return isElement(node) && tagName(node) === "tr" && !isNoiseElement(node) && tableCells(node).length > 0;
+}
+
 let listStack = [];
 
 function renderNode(n, out, depth = 0) {
@@ -567,27 +582,16 @@ function renderNode(n, out, depth = 0) {
     return;
   }
   if (name === "tr") {
-    const cells = (n.children || []).filter(
-      (c) => isElement(c) && (tagName(c) === "td" || tagName(c) === "th")
-    );
-    const vals = cells.map((c) => inlineText(c).replace(/\|/g, "\\|"));
+    const vals = tableCells(n).map((c) => inlineText(c).replace(/\|/g, "\\|"));
     if (vals.length) out.push("\n| " + vals.join(" | ") + " |");
     return;
   }
   if (name === "table") {
-    let firstTr = null;
-    for (const c of n.children || []) {
-      if (isElement(c) && tagName(c) === "tr") {
-        firstTr = c;
-        break;
-      }
-    }
-    for (const c of n.children || []) renderNode(c, out, depth + 1);
-    if (firstTr) {
-      const cells = (firstTr.children || []).filter(
-        (c) => isElement(c) && (tagName(c) === "td" || tagName(c) === "th")
-      );
-      if (cells.length) out.push("\n|" + cells.map(() => " --- |").join(""));
+    const parts = (n.children || []).flatMap(unwrapTableSection);
+    const headerRow = parts.find((c) => isHeaderCandidate(c));
+    for (const c of parts) {
+      renderNode(c, out, depth + 1);
+      if (c === headerRow) out.push("\n|" + tableCells(c).map(() => " --- |").join(""));
     }
     out.push("\n");
     return;
