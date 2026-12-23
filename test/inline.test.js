@@ -73,3 +73,22 @@ test("table row groups do not split the table", () => {
   const html = "<table><thead><tr><th>H1</th><th>H2</th></tr></thead><tbody><tr><td>a</td><td>b</td></tr></tbody><tfoot><tr><td>c</td><td>d</td></tr></tfoot></table>";
   assert.equal(render(html), "| H1 | H2 |\n| a | b |\n| c | d |");
 });
+
+test("block's direct text keeps spaces around inline elements (ENG-57)", () => {
+  assert.equal(render("<div>hello <span>big</span> world</div>"), "hello big world");
+});
+
+const flowCases = [
+  ["direct link and bold in a block (ENG-57)", '<div>see <a href="/x">docs</a> and <b>bold</b> now</div>', "see [docs](https://example.com/x) and **bold** now"],
+  ["direct text in a blockquote", "<blockquote>hello <em>big</em> world</blockquote>", "> hello *big* world"],
+  ["line break inside an inline wrapper", "<div>one <span>two<br>three</span> four</div>", "one two\nthree four"],
+  ["image inside an inline wrapper keeps the text around it", '<div>a <span><img src="/i.png" alt="i"> b</span> c</div>', "a\n\n![alt: i](https://example.com/i.png)\nb c"],
+  ["image without a source does not split a run", '<div>a <img alt="x"> b</div>', "a b"],
+  ["hidden and noise elements stay out of a run", '<div>a <span aria-hidden="true">x</span><a href="/l">b <span class="share">y</span></a> <code>c<i aria-hidden="true">z</i></code></div>', "a [b](https://example.com/l) `c`"],
+  ["adjacent figures", "<figure>a</figure><figure>b</figure>", "a\n\nb"],
+  ["adjacent definition lists", "<dl>a</dl><dl>b</dl>", "a\n\nb"],
+];
+
+for (const [name, html, expected] of flowCases) {
+  test(name, () => assert.equal(render(html), expected));
+}
