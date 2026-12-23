@@ -54,3 +54,22 @@ test("main image skips data placeholders", () => {
   const html = '<html><body><img src="data:image/gif;base64,R0lGOD"><img src="../hero.png"></body></html>';
   assert.equal(page(html).image, "https://docs.example.com/3/hero.png");
 });
+
+const blockCases = [
+  ["adjacent divs", "<div>encyclopedia</div><div>Plain text</div>", "encyclopedia\n\nPlain text"],
+  ["sections and headers", "<header>a</header><section>b</section><aside>c</aside>", "a\n\nb\n\nc"],
+  ["list after stray text", "<div><h2>See also</h2><span>[edit]</span></div><ul><li>Comparison</li></ul>", "## See also\n[edit]\n\n- Comparison"],
+  ["text before and after a block", "<div>before<div>inside</div>after</div>", "before\ninside\nafter"],
+  ["line break outside a paragraph", "<div>one<br>two</div>", "one\ntwo"],
+  ["blocks in a list item", "<ul><li><div>one</div><div>two</div></li></ul>", "- one two"],
+  ["blocks in a table cell", "<table><tr><td><div>one</div><div>two</div></td></tr></table>", "| one two |\n| --- |"],
+];
+
+for (const [name, html, expected] of blockCases) {
+  test(name, () => assert.equal(render(html), expected));
+}
+
+test("table row groups do not split the table", () => {
+  const html = "<table><thead><tr><th>H1</th><th>H2</th></tr></thead><tbody><tr><td>a</td><td>b</td></tr></tbody><tfoot><tr><td>c</td><td>d</td></tr></tfoot></table>";
+  assert.equal(render(html), "| H1 | H2 |\n| a | b |\n| c | d |");
+});

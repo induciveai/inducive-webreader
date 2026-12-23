@@ -268,7 +268,7 @@ function isNoiseElement(n) {
   return false;
 }
 
-const BLOCK = /^h[1-6]$|^p$|^div$|^section$|^article$|^blockquote$|^pre$|^ul$|^ol$|^li$|^table$|^tr$|^figure$|^td$|^th$|^dl$|^dt$|^dd$/;
+const BLOCK = /^(h[1-6]|p|div|section|article|main|header|footer|aside|nav|blockquote|pre|ul|ol|li|table|caption|tr|td|th|figure|figcaption|dl|dt|dd|address|details|summary|center|hr)$/;
 
 function scoreContent(el) {
   const { textLength, paragraphs, elements } = measureRendered(el);
@@ -432,8 +432,12 @@ function inlineRender(n, out, depth = 0) {
     case "code":
       pushTrimmed(out, textOf(n), (text) => `\`${text}\``);
       return;
-    default:
+    default: {
+      const gap = BLOCK.test(name) ? " " : "";
+      out.push(gap);
       for (const c of n.children || []) inlineRender(c, out, depth + 1);
+      out.push(gap);
+    }
   }
 }
 
@@ -492,6 +496,7 @@ function renderNode(n, out, depth = 0) {
     for (const c of n.children || []) renderNode(c, out, depth + 1);
     listStack.pop();
     if (out.length === before) return;
+    out.splice(before, 0, "\n");
     out.push("\n");
     return;
   }
@@ -570,8 +575,14 @@ function renderNode(n, out, depth = 0) {
     if (t) out.push("\n**" + t + "**\n");
     return;
   }
-  // any other element: recurse children
+  if (name === "br") {
+    out.push("\n");
+    return;
+  }
+  const edge = BLOCK.test(name) ? "\n" : "";
+  out.push(edge);
   for (const c of n.children || []) renderNode(c, out, depth + 1);
+  out.push(edge);
 }
 
 function nodeToMarkdown(contentNode) {
