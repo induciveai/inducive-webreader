@@ -161,25 +161,48 @@ function extractImage(root, base) {
     root,
     (n) => isElement(n) && tagName(n) === "link" && (attr(n, "rel") || "").toLowerCase().includes("image_src")
   );
-  const og =
+  const declared = resolveUrl(
     metaContent(root, ["twitter:image"], ["og:image", "og:image:url"]) ||
-    (link && attr(link, "href"));
-  if (og) return absUrl(og, base);
-  const img = findFirst(root, (n) => isElement(n) && tagName(n) === "img" && attr(n, "src"));
-  return img ? absUrl(attr(img, "src"), base) : null;
+      (link && decodeEntities(attr(link, "href"))),
+    base
+  );
+  if (declared) return declared;
+  const srcUrl = (n) => resolveUrl(decodeEntities(attr(n, "src")), base);
+  const img = findFirst(root, (n) => isElement(n) && tagName(n) === "img" && srcUrl(n));
+  return img ? srcUrl(img) : null;
 }
 
 function extractDescription(root) {
   return metaContent(root, ["description", "twitter:description"], ["og:description"]) || null;
 }
 
-function absUrl(raw, base) {
-  if (!raw) return null;
+function resolveUrl(raw, base) {
+  if (!raw || !raw.trim()) return null;
   try {
-    return new URL(raw, base).toString();
+    const url = new URL(raw, base);
+    return url.protocol === "data:" || url.protocol === "javascript:" ? null : url.toString();
   } catch {
-    return raw;
+    return null;
   }
+}
+
+function documentBase(root, pageUrl) {
+  const base = findFirst(root, (n) => isElement(n) && tagName(n) === "base" && attr(n, "href"));
+  return (base && resolveUrl(decodeEntities(attr(base, "href")), pageUrl)) || pageUrl;
+}
+
+function absolutizeUrls(root, base) {
+  forEachNode(root, (n) => {
+    if (!isElement(n)) return;
+    const name = tagName(n);
+    if (name === "a") {
+      const href = decodeEntities(attr(n, "href") || "").trim();
+      const url = href.startsWith("#") ? href : resolveUrl(href, base);
+      n.attribs.href = url && !url.startsWith("mailto:") ? url : "";
+    } else if (name === "img") {
+      n.attribs.src = resolveUrl(decodeEntities(attr(n, "src")), base) || "";
+    }
+  });
 }
 
 // ---------- main content extraction ----------
@@ -364,17 +387,17 @@ function inlineRender(n, out, depth = 0) {
       out.push(" ");
       return;
     case "a": {
-      const href = decodeEntities(attr(n, "href") || "").trim();
+      const href = attr(n, "href") || "";
       const inner = renderChildren(n, depth);
       if (href.startsWith("#") && HEADING_ANCHOR_MARK.test(inner.trim())) return;
-      const isLinkable = href && !/^(javascript:|mailto:|#)/i.test(href);
+      const isLinkable = href && !href.startsWith("#");
       pushTrimmed(out, inner, (text) => (isLinkable ? `[${text}](${href})` : text));
       return;
     }
     case "img": {
-      const src = decodeEntities(attr(n, "src"));
+      const src = attr(n, "src");
       const alt = (attr(n, "alt") || "").trim();
-      if (src && !/^data:/i.test(src)) out.push(` ![${alt}](${src}) `);
+      if (src) out.push(` ![${alt}](${src}) `);
       return;
     }
     case "strong":
@@ -475,7 +498,7 @@ function renderNode(n, out, depth = 0) {
   if (name === "img") {
     const src = attr(n, "src");
     const alt = (attr(n, "alt") || "").trim();
-    if (src && !/^data:/i.test(src)) out.push("\n\n![alt: " + alt + "](" + src + ")\n");
+    if (src) out.push("\n\n![alt: " + alt + "](" + src + ")\n");
     return;
   }
   if (name === "td" || name === "th") {
@@ -546,10 +569,12 @@ export function parseArticle(html, baseUrl) {
   const title = extractTitle(doc);
   const author = extractAuthor(doc);
   const publishedAt = extractDate(doc);
-  const image = extractImage(doc, baseUrl);
+  const base = documentBase(doc, baseUrl);
+  const image = extractImage(doc, base);
   const description = extractDescription(doc);
 
   const content = findMainContent(doc);
+  absolutizeUrls(content, base);
   let markdown = nodeToMarkdown(content);
 
   if (title && !markdown.startsWith("# ")) {
