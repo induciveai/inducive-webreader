@@ -714,14 +714,17 @@ const MAX_REDIRECTS = 5;
 const BLOCKED_HOST_EXACT = new Set([
   "localhost", "metadata", "metadata.google.internal",
   "cloudflare.com", "workers.dev", "pages.dev", "cloudflare-dns.com",
+  "r2.dev", "tunnel.dev", "ngrok.dev", "ngrok-free.dev", "app.github.dev",
 ]);
+const ALLOWED_HOST_EXACT = new Set(["developers.cloudflare.com"]);
 const BLOCKED_HOST_SUFFIXES = [
   ".localhost", ".local", ".internal", ".home", ".lan", ".corp", ".test",
   ".example", ".invalid", ".onion",
   // Cloudflare-internal / selector hosts
   ".workers.dev", ".pages.dev", ".cloudflare.com", ".cloudflare-dns.com",
   ".cloudflareclient.com", ".cloudflareaccess.com", ".trycloudflare.com",
-  ".tunnel.dev", ".cloudflarewarp.com", ".dev",
+  ".tunnel.dev", ".cloudflarewarp.com", ".cfargotunnel.com", ".r2.dev",
+  ".ngrok.dev", ".ngrok-free.dev", ".app.github.dev",
 ];
 
 function isIPv4(s) {
@@ -764,7 +767,7 @@ function intToIPv4(n) {
 }
 
 function hostBlocked(hostname) {
-  const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+  const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
   if (!h) return true;
   if (/^\d+$/.test(h)) {
     const n = Number(h);
@@ -775,6 +778,7 @@ function hostBlocked(hostname) {
   if (v4) return ipv4Private(v4);
   if (h.includes(":")) return ipv6Private(h);
   if (!h.includes(".")) return true; // a bare single-label host (e.g. "intranet")
+  if (ALLOWED_HOST_EXACT.has(h)) return false;
   if (BLOCKED_HOST_EXACT.has(h)) return true;
   for (const s of BLOCKED_HOST_SUFFIXES) if (h.endsWith(s)) return true;
   return false;
