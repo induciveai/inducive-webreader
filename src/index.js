@@ -287,6 +287,25 @@ function classHasNoise(cls, exemptWord) {
   return false;
 }
 
+const HEADING = /^h[1-6]$/;
+const HEADING_OR_TERM = /^(h[1-6]|dt|dd)$/;
+const CHROME_ID_WORDS = new Set([
+  "banner", "comment", "comments", "related", "share", "social", "newsletter", "subscribe",
+  "promo", "sponsor", "advert", "ad", "ads", "popup", "recommendation", "recirculation",
+  "sidebar", "footer", "consent", "notice",
+]);
+
+const hasChromeWord = (id) => id.toLowerCase().split(/[\s\-_:]+/).some((word) => CHROME_ID_WORDS.has(word));
+
+const isHeading = (n) => isElement(n) && HEADING.test(tagName(n));
+
+function idNamesContentTopic(n, id) {
+  if (!classHasNoise(id)) return false;
+  const name = tagName(n);
+  if (HEADING_OR_TERM.test(name)) return true;
+  return name === "section" && !hasChromeWord(id) && Boolean(findFirst(n, isHeading));
+}
+
 const isLandmark = (n) => isElement(n) && (tagName(n) === "article" || tagName(n) === "main");
 
 function closestLandmark(n) {
@@ -311,7 +330,8 @@ function isNoiseElement(n) {
   if (SKIP_TAGS.has(name)) return true;
   const role = (attr(n, "role") || "").toLowerCase();
   if (SKIP_ROLE.has(role)) return true;
-  const cls = (attr(n, "class") || "") + " " + (attr(n, "id") || "");
+  const id = attr(n, "id") || "";
+  const cls = (attr(n, "class") || "") + " " + (idNamesContentTopic(n, id) ? "" : id);
   if (cls.trim() && classHasNoise(cls) && !isInsideDefinition(n) && (classHasNoise(cls, "header") || !isArticleHeader(n))) return true;
   if ((attr(n, "aria-hidden") || "").toLowerCase() === "true") return true;
   return false;
